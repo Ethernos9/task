@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>IndexedDB Employee Viewer</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 20px;
+    }
+
+    table, th, td {
+      border: 1px solid #ccc;
+      padding: 8px;
+    }
+
+    th {
+      background: #f5f5f5;
+    }
+
+    .filter-box {
+      margin-bottom: 20px;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>Employee Data from IndexedDB</h2>
+
+  <!-- Dropdown -->
+  <div class="filter-box">
+    <label><b>Filter by Skill:</b></label>
+    <select id="skillFilter">
+      <option value="all">All Employees</option>
+    </select>
+  </div>
+
+  <!-- Table -->
+  <table id="employeeTable">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Name</th>
+        <th>Age</th>
+        <th>Skills</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <h3>Skill Chart</h3>
+  <canvas id="skillChart" style="margin-top: 20px; width: 100%; height: 400px;"></canvas>
+
+<script>
+/* ----------------------------------------------------------
+   1. OPEN / SETUP INDEXEDDB
+---------------------------------------------------------- */
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("EmployeeDB", 1);
+
+    request.onupgradeneeded = (event) => {
+      const db = event.target.result;
+
+      if (!db.objectStoreNames.contains("employees")) {
+        db.createObjectStore("employees", { keyPath: "id", autoIncrement: true });
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/* ----------------------------------------------------------
+   2. GET ALL EMPLOYEES
+---------------------------------------------------------- */
+async function getEmployees() {
+  const db = await openDB();
+  const tx = db.transaction("employees", "readonly");
+  const store = tx.objectStore("employees");
+
+  return new Promise((resolve, reject) => {
+    const req = store.getAll();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = reject;
+  });
+}
+
+/* ----------------------------------------------------------
+   3. RENDER TABLE
+---------------------------------------------------------- */
+function renderTable(data) {
+  const tbody = document.querySelector("#employeeTable tbody");
+  tbody.innerHTML = "";
+
+  data.forEach(emp => {
+    const row = `
+      <tr>
+        <td>${emp.id}</td>
+        <td>${emp.name}</td>
+        <td>${emp.age}</td>
+        <td>${emp.skills.join(", ")}</td>
+      </tr>
+    `;
+    tbody.innerHTML += row;
+  });
+}
+
+/* ----------------------------------------------------------
+   4. UPDATE SKILL DROPDOWN
+---------------------------------------------------------- */
+function updateSkillDropdown(employees) {
+  const dropdown = document.getElementById("skillFilter");
+  const skills = new Set();
+
+  employees.forEach(emp => emp.skills.forEach(s => skills.add(s)));
+
+  skills.forEach(skill => {
+    const option = document.createElement("option");
+    option.value = skill;
+    option.textContent = skill;
+    dropdown.appendChild(option);
+  });
+}
+
+/* ----------------------------------------------------------
+   5. DRAW CHART
+---------------------------------------------------------- */
+let chartInstance = null;
+
+function renderChart(employees) {
+  const skillCount = {};
+
+  employees.forEach(emp => {
+    emp.skills.forEach(skill => {
+      skillCount[skill] = (skillCount[skill] || 0) + 1;
+    });
+  });
+
+  const labels = Object.keys(skillCount);
+  const values = Object.values(skillCount);
+
+  const ctx = document.getElementById("skillChart");
+
+  if (chartInstance) chartInstance.destroy();
+
+  chartInstance = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: labels,
+      datasets: [{
+        label: "Employees per Skill",
+        data: values,
+        borderWidth: 1
+      }]
+    }
+  });
+}
+
+/* ----------------------------------------------------------
+   6. SKILL FILTER
+---------------------------------------------------------- */
+function filterEmployeesBySkill(employees) {
+  const dropdown = document.getElementById("skillFilter");
+
+  dropdown.addEventListener("change", () => {
+    const selected = dropdown.value;
+
+    if (selected === "all") {
+      renderTable(employees);
+      return;
+    }
+
+    const filtered = employees.filter(emp =>
+      emp.skills.includes(selected)
+    );
+
+    renderTable(filtered);
+  });
+}
+
+/* ----------------------------------------------------------
+   7. INIT — LOAD EVERYTHING
+---------------------------------------------------------- */
+async function init() {
+  const employees = await getEmployees();
+
+  renderTable(employees);
+  updateSkillDropdown(employees);
+  renderChart(employees);
+  filterEmployeesBySkill(employees);
+}
+
+init();
+
+</script>
+
+</body>
+</html>
